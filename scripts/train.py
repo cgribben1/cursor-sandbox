@@ -36,7 +36,7 @@ def load_events_from_db(db_path: Path) -> list[TrafficEvent]:
                 session_id=row["session_id"],
                 bytes_out=row["bytes_out"],
                 is_bot=bool(row["is_bot"]),
-                scenario=row["scenario"],
+                scenario=ScenarioName(row["scenario"]),
             )
         )
     return events
