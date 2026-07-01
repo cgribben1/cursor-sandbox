@@ -1,125 +1,88 @@
-# Traffic ML Lab
+# Fraud Lab
 
-A hands-on project for practicing **ML system design** with a **real-time traffic simulator**. Generate live HTTP-like events, extract streaming features, run anomaly detection, and iteratively improve your models through guided labs.
+E-commerce **checkout fraud detection** — start small, iterate.
 
-```
-┌─────────────────┐     ┌──────────────┐     ┌───────────────────┐
-│ Traffic         │────▶│ Event Store  │────▶│ Feature Pipeline  │
-│ Simulator       │     │ (ring+SQLite)│     │ (30s windows)     │
-└─────────────────┘     └──────┬───────┘     └────────┬──────────┘
-                               │                        │
-                               ▼                        ▼
-                        ┌──────────────┐     ┌───────────────────┐
-                        │  WebSocket   │     │  Model Registry   │
-                        │  (live feed) │     │  z-score / IF     │
-                        └──────┬───────┘     └────────┬──────────┘
-                               │                        │
-                               └──────────┬─────────────┘
-                                          ▼
-                                   ┌─────────────┐
-                                   │  Dashboard  │
-                                   └─────────────┘
-```
+Simulates checkout transactions (some fraudulent, most legit), trains a classifier, and scores transactions with a recommended action: `allow` / `review` / `block`.
+
+## The problem
+
+> **Is this checkout attempt fraudulent?**
+
+| Input | Example |
+|-------|---------|
+| Amount | $247.00 |
+| Device | New device |
+| Velocity | 8 transactions in the last hour |
+| Geo | IP in Nigeria, billing in US |
+
+| Output | Example |
+|--------|---------|
+| P(fraud) | 0.87 |
+| Action | `block` |
+
+## Fraud patterns simulated
+
+| Pattern | What it looks like |
+|---------|-------------------|
+| **Card testing** | Many small charges ($0.50–$5) in quick succession |
+| **Account takeover** | New device + large purchase + unusual country |
+| **Velocity** | 8–20 transactions per hour |
+| **Geo mismatch** | IP country ≠ billing country |
 
 ## Quick start
 
 ```bash
-# Install
 pip install -e .
 
-# Start simulator + API + dashboard
-traffic-lab serve
-# → http://localhost:8000
+# 1. Generate 10k labeled transactions
+fraud-lab generate
+
+# 2. Train a classifier (logistic regression by default)
+fraud-lab train
+
+# 3. Score a sample transaction
+fraud-lab score
 ```
 
-Open the dashboard, switch scenarios (`baseline` → `spike` → `ddos`), and watch metrics + anomaly scores update in real time.
-
-## Scenarios
-
-| Scenario | What it simulates |
-|----------|-------------------|
-| `baseline` | Normal API traffic |
-| `spike` | Periodic 10× traffic burst (flash sale) |
-| `ddos` | Sustained attack — high RPS, bot-heavy |
-| `drift` | Gradual latency degradation |
-| `cascading_failure` | Errors → latency → partial recovery |
-| `mixed` | Rotates through all scenarios |
-
-## ML workflow
-
-```bash
-# 1. Generate labeled training data (~10 min of simulated traffic)
-python scripts/generate_data.py --minutes 10
-
-# 2. Train Isolation Forest
-python scripts/train.py
-
-# 3. Hot-reload into running server
-curl -X POST http://localhost:8000/api/model/reload
-```
-
-Out of the box, the server starts with a **z-score baseline** (no training required). Train sklearn when you're ready for Lab 04.
-
-## API endpoints
-
-| Endpoint | Description |
-|----------|-------------|
-| `GET /` | Live dashboard |
-| `GET /api/metrics` | System stats |
-| `GET /api/features/latest` | Current feature vector |
-| `POST /api/predict` | Run inference now |
-| `POST /api/simulator/scenario` | Switch scenario |
-| `WS /ws/events` | Live event stream |
-| `WS /ws/predictions` | Live predictions |
-
-## Learning path
-
-Start with the guided labs in [`labs/`](labs/):
-
-1. **Streaming fundamentals** — event → feature → predict loop
-2. **Feature engineering** — sliding windows, labels
-3. **Baseline model** — z-score before sklearn
-4. **Train sklearn** — offline training → online serving
-5. **System design** — scale to 100K RPS on a whiteboard
-6. **Custom model** — plug in your own approach
-
-## Project structure
+## Project layout
 
 ```
-src/traffic_ml_lab/
-  simulator/     # Traffic generation + scenarios
-  pipeline/      # Event store + feature extraction
-  ml/            # Models + registry
-  dashboard/     # Real-time UI
-  server.py      # FastAPI app
-scripts/
-  generate_data.py
-  train.py
-labs/            # Step-by-step exercises
-tests/
+src/fraud_lab/
+  simulator.py   # generates fake checkout data with fraud patterns
+  features.py    # turns transactions into ML features
+  model.py       # rule baseline + sklearn classifier
+  cli.py         # generate / train / score commands
+data/            # generated CSV (gitignored)
+models/          # trained model (gitignored)
 ```
 
-## Run tests
+## Iteration path
 
-```bash
-pytest
+| Step | What to do |
+|------|-----------|
+| **Now** | Run generate → train → score |
+| **Next** | Compare rules baseline vs logistic regression vs random forest |
+| **Then** | Tune the review/block thresholds for precision vs recall |
+| **Later** | Add a real-time stream + dashboard |
+| **Later** | Add a human review queue for `action=review` |
+
+## Metrics that matter
+
+Don't use accuracy — fraud is ~3% of transactions. Focus on:
+
+- **Precision** — of flagged transactions, how many are actually fraud?
+- **Recall** — what % of fraud are we catching?
+- **$ cost** — false blocks annoy customers; missed fraud costs money
+
+## Example output
+
 ```
+$ fraud-lab train
+Saved model → models/fraud_model.joblib
+  train: precision=0.82 recall=0.76 f1=0.79
+  test:  precision=0.71 recall=0.68 f1=0.69
 
-## What you'll practice
-
-- Streaming feature computation (sliding windows)
-- Train/serve separation with hot model reload
-- Baseline-before-ML workflow
-- Anomaly detection on operational metrics
-- System design tradeoffs (latency, skew, fallbacks)
-- Iterative model improvement with ground-truth labels
-
-## Stretch ideas
-
-- Add traffic forecasting for autoscaling
-- Replace SQLite with Kafka + Flink
-- Build an ensemble model (Lab 06)
-- Add Prometheus metrics export
-- Implement online learning with `river`
-
-Happy building.
+$ fraud-lab score
+Transaction a3f2b1c8: $1.20 | fraud=True
+  → P(fraud)=0.91  action=block  model=logistic
+```
