@@ -1,0 +1,1 @@
+{"run_id": "iter-001", "name": "baseline", "timestamp": "2026-07-02T11:47:17.654444+00:00", "path": "runs/iter-001-baseline", "model": "logistic", "f1": 0.0881, "pr_auc": 0.2, "net_value_usd": -201202.41, "review_queue_size": 106083}
