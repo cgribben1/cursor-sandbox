@@ -1,0 +1,29 @@
+[project]
+name = "fraud-lab"
+version = "0.1.0"
+description = "E-commerce checkout fraud detection — start small, iterate"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.1.0",
+    "pandas>=2.2.0",
+    "scikit-learn>=1.5.0",
+    "joblib>=1.4.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3.0"]
+kaggle = ["kaggle>=1.6.0"]
+
+[project.scripts]
+fraud-lab = "fraud_lab.cli:main"
+
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
