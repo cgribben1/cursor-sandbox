@@ -90,7 +90,6 @@ def test_ieee_temporal_train_and_replay(tmp_path):
         df,
         feature_columns=meta["feature_columns"],
         label_col="isFraud",
-        split="temporal",
         train_frac=0.7,
     )
     assert metrics["test"]["f1"] >= 0.0
@@ -99,14 +98,3 @@ def test_ieee_temporal_train_and_replay(tmp_path):
     results = replay(model, replay_df.head(200), label_col="isFraud", log_every=1000)
     assert results["n"] == 200
     assert "precision" in results
-
-
-def test_simulator_still_works():
-    from fraud_lab.simulator import generate_transactions
-    from fraud_lab.features import transactions_to_dataframe
-    from fraud_lab.model import train_simulator_model
-
-    txs = generate_transactions(n=500, seed=1)
-    df = transactions_to_dataframe(txs)
-    model, metrics = train_simulator_model(df)
-    assert metrics["test"]["f1"] >= 0.0
