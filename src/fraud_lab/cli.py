@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from fraud_lab.feature_store import DEFAULT_REDIS_URL, seed_and_warm
 from fraud_lab.ieee import (
     DEFAULT_PREPARED,
     DEFAULT_RAW_DIR,
@@ -18,6 +19,8 @@ from fraud_lab.ieee import (
 from fraud_lab.metrics import CostConfig
 from fraud_lab.metrics import BLOCK_THRESHOLD, REVIEW_THRESHOLD
 from fraud_lab.model import SklearnFraudModel, replay, train_model
+from fraud_lab.replay_http import replay_api
+from fraud_lab.storage import DEFAULT_DB_PATH
 from fraud_lab.tracking import compare_runs, list_runs, load_run, save_run
 
 
@@ -56,10 +59,15 @@ def _print_evaluation_summary(evaluation: dict) -> None:
         system = evaluation["system"]
         print("\nSystem metrics")
         print(f"  mode={system.get('mode')}")
+        print(f"  feature_source={system.get('feature_source')}")
         print(f"  throughput_tps={system.get('throughput_tps')}")
         print(f"  wall_clock_seconds={system.get('wall_clock_seconds')}")
+        if system.get("fetch_latency_ms"):
+            print(f"  fetch_latency_ms={system['fetch_latency_ms']}")
+        if system.get("predict_latency_ms"):
+            print(f"  predict_latency_ms={system['predict_latency_ms']}")
         if system.get("latency_ms"):
-            print(f"  latency_ms={system['latency_ms']}")
+            print(f"  total_latency_ms={system['latency_ms']}")
 
 
 def _cost_config_from_args(args: argparse.Namespace) -> CostConfig:
@@ -70,6 +78,105 @@ def _cost_config_from_args(args: argparse.Namespace) -> CostConfig:
         fraud_loss_multiplier=args.fraud_loss_multiplier,
         fraud_saved_multiplier=args.fraud_saved_multiplier,
     )
+
+
+def _run_replay(args: argparse.Namespace, model: SklearnFraudModel, prepared: Path, meta: dict):
+    costs = _cost_config_from_args(args)
+
+    if getattr(args, "target", "batch") == "api":
+        import subprocess
+        import time as time_mod
+
+        port = args.api_port
+        api_url = f"http://127.0.0.1:{port}"
+        env = {
+            **__import__("os").environ,
+            "FRAUD_MODEL_PATH": str(Path(getattr(args, "output", None) or args.model)),
+            "FRAUD_FEATURE_SOURCE": args.feature_source,
+            "FRAUD_DB_PATH": str(Path(args.db_path)),
+            "FRAUD_REDIS_URL": args.redis_url,
+            "FRAUD_PREPARED_PATH": str(prepared),
+        }
+        proc = subprocess.Popen(
+            [
+                sys.executable, "-m", "uvicorn",
+                "fraud_lab.api:app",
+                "--host", "127.0.0.1",
+                "--port", str(port),
+                "--log-level", "warning",
+            ],
+            env=env,
+        )
+        try:
+            for _ in range(50):
+                try:
+                    import httpx
+                    if httpx.get(f"{api_url}/health", timeout=1.0).status_code == 200:
+                        break
+                except Exception:
+                    time_mod.sleep(0.2)
+            else:
+                print("API failed to start")
+                sys.exit(1)
+
+            return replay_api(
+                api_url=api_url,
+                prepared_path=prepared,
+                model=model,
+                train_frac=args.train_frac,
+                limit=args.limit,
+                log_every=args.log_every,
+                costs=costs,
+            )
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
+    df = pd.read_csv(prepared)
+    _, replay_df = temporal_split(
+        df, train_frac=args.train_frac, time_col=meta["time_col"]
+    )
+    print(
+        f"Replaying {len(replay_df)} transactions "
+        f"(after {meta['time_col']} split) at {args.rate or 'max'} txns/sec"
+    )
+    return replay(
+        model,
+        replay_df,
+        label_col=meta["label_col"],
+        rate=args.rate,
+        limit=args.limit,
+        log_every=args.log_every,
+        costs=costs,
+        measure_latency=args.measure_latency,
+    )
+
+
+def cmd_seed_db(args: argparse.Namespace) -> None:
+    info = seed_and_warm(
+        prepared_path=Path(args.input),
+        db_path=Path(args.db_path),
+        redis_url=args.redis_url,
+        holdout_only=args.holdout_only,
+        train_frac=args.train_frac,
+    )
+    print(f"Seeded SQLite → {info['db_path']} ({info['rows']} rows, {info['cards']} cards)")
+    print(f"Warmed Redis → {info['redis_url']} ({info['warmed']} keys)")
+
+
+def cmd_serve(args: argparse.Namespace) -> None:
+    import uvicorn
+    from fraud_lab.api import create_app
+
+    app = create_app(
+        model_path=Path(args.model),
+        feature_source=args.feature_source,
+        db_path=Path(args.db_path),
+        redis_url=args.redis_url,
+        prepared_path=Path(args.input),
+    )
+    print(f"Serving on :{args.port} — feature_source={args.feature_source}")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 
 
 def cmd_download(args: argparse.Namespace) -> None:
@@ -126,29 +233,14 @@ def cmd_replay(args: argparse.Namespace) -> None:
     if not model_path.exists():
         print(f"No model at {model_path}. Run: fraud-lab train")
         sys.exit(1)
+    if args.target == "api" and not Path(args.db_path).exists():
+        print("Database not found. Run: fraud-lab seed-db")
+        sys.exit(1)
 
     meta = load_meta(prepared)
-    df = pd.read_csv(prepared)
-    _, replay_df = temporal_split(
-        df, train_frac=args.train_frac, time_col=meta["time_col"]
-    )
-
     model = SklearnFraudModel.load(model_path)
-    print(
-        f"Replaying {len(replay_df)} transactions "
-        f"(after {meta['time_col']} split) at {args.rate or 'max'} txns/sec"
-    )
 
-    results = replay(
-        model,
-        replay_df,
-        label_col=meta["label_col"],
-        rate=args.rate,
-        limit=args.limit,
-        log_every=args.log_every,
-        costs=_cost_config_from_args(args),
-        measure_latency=args.measure_latency,
-    )
+    results = _run_replay(args, model, prepared, meta)
 
     print("\nReplay results:")
     print(f"  scored:    {results['n']}")
@@ -187,21 +279,12 @@ def cmd_iterate(args: argparse.Namespace) -> None:
     model.save(model_path)
     print(f"Saved model → {model_path}")
 
-    _, replay_df = temporal_split(
-        df, train_frac=args.train_frac, time_col=meta["time_col"]
-    )
-    if args.limit:
-        replay_df = replay_df.head(args.limit)
+    if args.target == "api" and not Path(args.db_path).exists():
+        print("Database not found. Run: fraud-lab seed-db")
+        sys.exit(1)
 
-    print(f"Replaying {len(replay_df)} holdout transactions...")
-    replay_results = replay(
-        model,
-        replay_df,
-        label_col=meta["label_col"],
-        log_every=args.log_every,
-        costs=costs,
-        measure_latency=args.measure_latency,
-    )
+    print(f"Replaying holdout ({args.target} mode)...")
+    replay_results = _run_replay(args, model, prepared, meta)
 
     config = {
         "estimator": args.model,
@@ -213,6 +296,8 @@ def cmd_iterate(args: argparse.Namespace) -> None:
         "prepared_path": str(prepared),
         "model_path": str(model_path),
         "replay_limit": args.limit,
+        "replay_target": args.target,
+        "feature_source": args.feature_source if args.target == "api" else "batch",
         "cost_config": costs.__dict__,
     }
 
@@ -265,8 +350,8 @@ def cmd_runs_compare(args: argparse.Namespace) -> None:
         print(json.dumps(rows, indent=2))
         return
     headers = [
-        "run_id", "name", "f1", "pr_auc", "net_value_usd",
-        "review_queue_size", "analyst_hours", "throughput_tps",
+        "run_id", "name", "feature_source", "f1", "pr_auc",
+        "fetch_p50_ms", "total_p50_ms", "throughput_tps", "net_value_usd",
     ]
     print("  ".join(f"{h:>18}" for h in headers))
     for row in rows:
@@ -319,6 +404,25 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="E-commerce fraud detection lab")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    seed = sub.add_parser("seed-db", help="Load holdout data into SQLite and warm Redis")
+    seed.add_argument("-i", "--input", default=str(DEFAULT_PREPARED))
+    seed.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
+    seed.add_argument("--redis-url", default=DEFAULT_REDIS_URL)
+    seed.add_argument("--holdout-only", action="store_true",
+                      help="Only seed holdout rows (default: full dataset for card stats)")
+    seed.add_argument("--train-frac", type=float, default=0.7)
+    seed.set_defaults(func=cmd_seed_db)
+
+    srv = sub.add_parser("serve", help="Run scoring API (feature source: db or redis)")
+    srv.add_argument("-m", "--model", default="models/fraud_model.joblib")
+    srv.add_argument("-i", "--input", default=str(DEFAULT_PREPARED))
+    srv.add_argument("--feature-source", choices=["db", "redis"], default="db")
+    srv.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
+    srv.add_argument("--redis-url", default=DEFAULT_REDIS_URL)
+    srv.add_argument("--host", default="127.0.0.1")
+    srv.add_argument("--port", type=int, default=8000)
+    srv.set_defaults(func=cmd_serve)
+
     dl = sub.add_parser("download", help="Download IEEE-CIS from Kaggle")
     dl.add_argument("-o", "--output", default=str(DEFAULT_RAW_DIR))
     dl.set_defaults(func=cmd_download)
@@ -342,6 +446,13 @@ def main() -> None:
     rpl.add_argument("-i", "--input", default=str(DEFAULT_PREPARED))
     rpl.add_argument("-m", "--model", default="models/fraud_model.joblib")
     rpl.add_argument("--train-frac", type=float, default=0.7)
+    rpl.add_argument("--target", choices=["batch", "api"], default="batch",
+                     help="batch=in-process, api=HTTP scoring service")
+    rpl.add_argument("--feature-source", choices=["db", "redis"], default="db",
+                     help="Where API loads features (api target only)")
+    rpl.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
+    rpl.add_argument("--redis-url", default=DEFAULT_REDIS_URL)
+    rpl.add_argument("--api-port", type=int, default=8000)
     rpl.add_argument("--rate", type=float, default=0.0, help="Txns/sec (0=batch)")
     rpl.add_argument("--limit", type=int, default=None, help="Max rows to replay")
     rpl.add_argument("--log-every", type=int, default=500)
@@ -361,6 +472,11 @@ def main() -> None:
     it.add_argument("-o", "--output", default="models/fraud_model.joblib")
     it.add_argument("--model", choices=["logistic", "random_forest"], default="logistic")
     it.add_argument("--train-frac", type=float, default=0.7)
+    it.add_argument("--target", choices=["batch", "api"], default="batch")
+    it.add_argument("--feature-source", choices=["db", "redis"], default="db")
+    it.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
+    it.add_argument("--redis-url", default=DEFAULT_REDIS_URL)
+    it.add_argument("--api-port", type=int, default=8000)
     it.add_argument("--limit", type=int, default=None, help="Cap replay rows for dev")
     it.add_argument("--log-every", type=int, default=5000)
     it.add_argument("--runs-dir", default="runs")

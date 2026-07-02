@@ -125,6 +125,7 @@ def compare_runs(run_ids: list[str], runs_dir: Path = DEFAULT_RUNS_DIR) -> list[
         rows.append({
             "run_id": record["run_id"],
             "name": record["name"],
+            "feature_source": record["config"].get("feature_source"),
             "estimator": record["config"].get("estimator"),
             "f1": eval_model.get("f1"),
             "precision": eval_model.get("precision"),
@@ -137,6 +138,8 @@ def compare_runs(run_ids: list[str], runs_dir: Path = DEFAULT_RUNS_DIR) -> list[
             "review_queue_size": business.get("review_queue_size"),
             "analyst_hours": business.get("analyst_hours"),
             "flagged_rate": dist.get("flagged_rate"),
+            "fetch_p50_ms": (system.get("fetch_latency_ms") or {}).get("p50"),
+            "total_p50_ms": (system.get("latency_ms") or {}).get("p50"),
             "throughput_tps": system.get("throughput_tps"),
         })
     return rows

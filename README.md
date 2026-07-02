@@ -5,10 +5,16 @@ E-commerce **checkout fraud detection** on IEEE-CIS Kaggle data.
 ## Setup
 
 ```bash
-pip install -e ".[kaggle]"
+pip install -e ".[kaggle,api]"
 ```
 
-Kaggle credentials via `KAGGLE_USERNAME` / `KAGGLE_KEY` env vars, or `~/.kaggle/kaggle.json`.
+Optional Postgres + Redis via Docker:
+
+```bash
+docker compose up -d    # postgres:5432, redis:6379
+```
+
+Local default uses **SQLite** (`data/fraud.db`) + **Redis** — no Docker required.
 
 ## Workflow
 
@@ -62,6 +68,33 @@ Each iteration saves `runs/iter-NNN-<name>/manifest.json` with:
 
 Tune business assumptions with `--review-cost`, `--block-fp-cost`, `--analyst-minutes`.
 
+### 6. System simulation (DB vs Redis latency)
+
+```bash
+# Load transactions into SQLite + warm Redis cache
+fraud-lab seed-db
+
+# Terminal 1 — score via DB lookups (2 queries per request)
+fraud-lab serve --feature-source db
+
+# Terminal 2 — replay holdout through API
+fraud-lab replay --target api --limit 5000
+
+# Terminal 1 — restart with Redis feature cache (1 GET per request)
+fraud-lab serve --feature-source redis
+
+# Record iterations for comparison
+fraud-lab iterate --name api-db --target api --feature-source db --limit 5000
+fraud-lab iterate --name api-redis --target api --feature-source redis --limit 5000
+fraud-lab runs compare iter-002 iter-003
+```
+
+The API returns per-request `fetch_latency_ms` (DB or Redis) and `predict_latency_ms`.
+Iteration manifests store `fetch_latency_ms` percentiles so you can quantify the Redis speedup.
+
+**DB path:** `SELECT` transaction row + `SELECT` card_stats (normalized schema)  
+**Redis path:** single `GET` with pre-merged feature JSON
+
 ## How train vs test works
 
 ```
@@ -81,6 +114,10 @@ No random shuffle. No Kaggle test file needed.
 
 ```
 src/fraud_lab/
+  storage.py     # SQLite transaction store
+  feature_store.py  # Redis cache warm + fetch
+  api.py         # FastAPI scoring service
+  replay_http.py # HTTP replay client
   ieee.py        # download, prepare, temporal split
   metrics.py     # model, business, distribution, system metrics
   tracking.py    # iteration manifests
@@ -98,7 +135,9 @@ models/
 | `download` | Pull IEEE-CIS from Kaggle |
 | `prepare` | Join, feature-engineer, save CSV |
 | `train` | Fit model (temporal split) |
-| `replay` | Score holdout, report metrics |
+| `seed-db` | Load prepared data into SQLite + warm Redis |
+| `serve` | Run scoring API (`--feature-source db\|redis`) |
+| `replay` | Score holdout (batch or `--target api`) |
 | `iterate` | Train + replay + save iteration manifest |
 | `runs list/show/compare` | Inspect iteration history |
 | `score` | Score one sample transaction |
