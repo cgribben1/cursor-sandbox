@@ -13,6 +13,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.3.0"]
+kaggle = ["kaggle>=1.6.0"]
 
 [project.scripts]
 fraud-lab = "fraud_lab.cli:main"

@@ -1,4 +1,5 @@
 data/
+data/ieee/
 models/*.joblib
 __pycache__/
 *.py[cod]

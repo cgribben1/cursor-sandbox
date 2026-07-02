@@ -2,7 +2,7 @@ import pandas as pd
 
 from fraud_lab.simulator import generate_transactions
 from fraud_lab.features import transactions_to_dataframe, feature_matrix
-from fraud_lab.model import RuleBasedModel, train_model
+from fraud_lab.model import RuleBasedModel, train_simulator_model
 
 
 def test_generate_has_fraud_labels():
@@ -42,6 +42,6 @@ def test_rules_flag_obvious_fraud():
 def test_train_logistic():
     txs = generate_transactions(n=2000, fraud_rate=0.05, seed=2)
     df = transactions_to_dataframe(txs)
-    model, metrics = train_model(df, estimator="logistic")
+    model, metrics = train_simulator_model(df, estimator="logistic")
     assert metrics["test"]["f1"] > 0.3
     assert metrics["test"]["recall"] > 0.2

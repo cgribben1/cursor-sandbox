@@ -2,87 +2,102 @@
 
 E-commerce **checkout fraud detection** — start small, iterate.
 
-Simulates checkout transactions (some fraudulent, most legit), trains a classifier, and scores transactions with a recommended action: `allow` / `review` / `block`.
+## Two modes
 
-## The problem
+| Mode | Data | Use case |
+|------|------|----------|
+| **Simulator** | Fake transactions | Quick experiments |
+| **IEEE-CIS** | Real Kaggle data | Realistic patterns + replay |
 
-> **Is this checkout attempt fraudulent?**
-
-| Input | Example |
-|-------|---------|
-| Amount | $247.00 |
-| Device | New device |
-| Velocity | 8 transactions in the last hour |
-| Geo | IP in Nigeria, billing in US |
-
-| Output | Example |
-|--------|---------|
-| P(fraud) | 0.87 |
-| Action | `block` |
-
-## Fraud patterns simulated
-
-| Pattern | What it looks like |
-|---------|-------------------|
-| **Card testing** | Many small charges ($0.50–$5) in quick succession |
-| **Account takeover** | New device + large purchase + unusual country |
-| **Velocity** | 8–20 transactions per hour |
-| **Geo mismatch** | IP country ≠ billing country |
-
-## Quick start
+## Simulator (quick start)
 
 ```bash
 pip install -e .
 
-# 1. Generate 10k labeled transactions
 fraud-lab generate
-
-# 2. Train a classifier (logistic regression by default)
-fraud-lab train
-
-# 3. Score a sample transaction
-fraud-lab score
+fraud-lab train -i data/transactions.csv --split random --source sim
+fraud-lab score -i data/transactions.csv
 ```
+
+## IEEE-CIS (real data + replay)
+
+### 1. Setup Kaggle API (one time)
+
+```bash
+pip install -e ".[kaggle]"
+# Place API token at ~/.kaggle/kaggle.json
+# chmod 600 ~/.kaggle/kaggle.json
+```
+
+Get credentials from https://www.kaggle.com/settings → **Create New Token**
+
+### 2. Download & prepare
+
+```bash
+fraud-lab download                    # ~130MB zip → data/ieee/raw/
+fraud-lab prepare                     # join + features → data/ieee/prepared.csv
+# Or faster for dev:
+fraud-lab prepare --sample 50000
+```
+
+Uses **`train_transaction.csv` + `train_identity.csv` only** — not Kaggle's test file.
+
+### 3. Train on the past
+
+```bash
+fraud-lab train                       # temporal split: first 70% → train
+```
+
+### 4. Replay the future as "live" scoring
+
+```bash
+fraud-lab replay                      # score last 30% one-by-one
+fraud-lab replay --rate 50            # 50 txns/sec
+fraud-lab replay --limit 5000         # first 5000 holdout rows only
+```
+
+## How train vs test works (IEEE)
+
+```
+train_transaction.csv (590k rows, labeled)
+│
+├── first 70% by TransactionDT  →  TRAIN   (model learns)
+└── last  30% by TransactionDT  →  REPLAY  (score as "live", evaluate)
+```
+
+No random shuffle. No Kaggle test file needed.
+
+## What it predicts
+
+> **Is this checkout fraudulent?** → P(fraud) + action: `allow` / `review` / `block`
 
 ## Project layout
 
 ```
 src/fraud_lab/
-  simulator.py   # generates fake checkout data with fraud patterns
-  features.py    # turns transactions into ML features
-  model.py       # rule baseline + sklearn classifier
-  cli.py         # generate / train / score commands
-data/            # generated CSV (gitignored)
-models/          # trained model (gitignored)
+  simulator.py   # fake data
+  ieee.py        # download, prepare, temporal split
+  features.py    # simulator features
+  model.py       # rules + sklearn + replay
+  cli.py         # all commands
+data/ieee/raw/   # Kaggle CSVs (gitignored)
+data/ieee/prepared.csv
+models/
 ```
 
-## Iteration path
+## Commands
 
-| Step | What to do |
-|------|-----------|
-| **Now** | Run generate → train → score |
-| **Next** | Compare rules baseline vs logistic regression vs random forest |
-| **Then** | Tune the review/block thresholds for precision vs recall |
-| **Later** | Add a real-time stream + dashboard |
-| **Later** | Add a human review queue for `action=review` |
+| Command | Description |
+|---------|-------------|
+| `download` | Pull IEEE-CIS from Kaggle |
+| `prepare` | Join, feature-engineer, save CSV |
+| `train` | Fit model (`--split temporal` default for IEEE) |
+| `replay` | Stream holdout data, score live |
+| `generate` | Simulator data |
+| `score` | Score one sample transaction |
 
-## Metrics that matter
+## Tests
 
-Don't use accuracy — fraud is ~3% of transactions. Focus on:
-
-- **Precision** — of flagged transactions, how many are actually fraud?
-- **Recall** — what % of fraud are we catching?
-- **$ cost** — false blocks annoy customers; missed fraud costs money
-
-## Example output
-
-```
-$ fraud-lab train
-Saved model → models/fraud_model.joblib
-  train: precision=0.82 recall=0.76 f1=0.79
-  test:  precision=0.71 recall=0.68 f1=0.69
-
-$ fraud-lab score
-Transaction a3f2b1c8: $1.20 | fraud=True
-  → P(fraud)=0.91  action=block  model=logistic
+```bash
+pytest   # includes synthetic IEEE tests (no Kaggle needed)
 ```
