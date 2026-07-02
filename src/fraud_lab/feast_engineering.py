@@ -19,6 +19,22 @@ ENGINEERED_COLUMNS = [
     "is_night",
 ]
 
+# Computed live from the event stream — never stored in SQL / offline Redis.
+STREAMING_FEATURE_COLUMNS = [
+    "txns_last_30min",
+    "txns_last_hour",
+    "txns_last_day",
+    "amt_vs_card_mean",
+]
+
+
+def offline_feature_columns(feature_columns: list[str]) -> list[str]:
+    return [c for c in feature_columns if c not in STREAMING_FEATURE_COLUMNS]
+
+
+def streaming_feature_columns(feature_columns: list[str]) -> list[str]:
+    return [c for c in feature_columns if c in STREAMING_FEATURE_COLUMNS]
+
 
 def _velocity_for_card(group: pd.DataFrame, time_col: str) -> pd.DataFrame:
     group = group.sort_values(time_col)

@@ -4,3 +4,4 @@
 {"run_id": "iter-004", "name": "feast-v1", "timestamp": "2026-07-02T12:25:37.560952+00:00", "path": "runs/iter-004-feast-v1", "model": "logistic", "f1": 0.0, "pr_auc": 0.046, "net_value_usd": -5168.24, "review_queue_size": 0}
 {"run_id": "iter-005", "name": "feast-v1", "timestamp": "2026-07-02T12:26:42.954238+00:00", "path": "runs/iter-005-feast-v1", "model": "logistic", "f1": 0.1237, "pr_auc": 0.2608, "net_value_usd": -4194.66, "review_queue_size": 447}
 {"run_id": "iter-006", "name": "stream-v1", "timestamp": "2026-07-02T12:46:38.138292+00:00", "path": "runs/iter-006-stream-v1", "model": "logistic", "f1": 0.1099, "pr_auc": 0.2029, "net_value_usd": -4887.4, "review_queue_size": 680}
+{"run_id": "iter-007", "name": "hybrid-v1", "timestamp": "2026-07-02T13:59:59.745493+00:00", "path": "runs/iter-007-hybrid-v1", "model": "logistic", "f1": 0.1338, "pr_auc": 0.2063, "net_value_usd": -2855.32, "review_queue_size": 226}

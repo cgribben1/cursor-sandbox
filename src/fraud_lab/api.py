@@ -10,12 +10,19 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from fraud_lab.feast_integration import FEATURE_REPO, fetch_features_feast
-from fraud_lab.feature_store import DEFAULT_REDIS_URL, fetch_features_redis, redis_client
+from fraud_lab.feature_store import (
+    DEFAULT_REDIS_URL,
+    fetch_features_hybrid,
+    fetch_features_offline_redis,
+    fetch_features_redis,
+    redis_client,
+)
 from fraud_lab.ieee import load_meta
 from fraud_lab.model import SklearnFraudModel
 from fraud_lab.storage import DEFAULT_DB_PATH, connect, fetch_features_db
+from fraud_lab.stream_state import StreamState
 
-FeatureSource = Literal["db", "redis", "feast"]
+FeatureSource = Literal["db", "redis", "feast", "hybrid"]
 
 
 class ScoreRequest(BaseModel):
@@ -47,6 +54,7 @@ class AppState:
     redis_url: str = DEFAULT_REDIS_URL
     feast_repo: Path = FEATURE_REPO
     redis = None
+    stream_state: StreamState | None = None
 
 
 state = AppState()
@@ -75,14 +83,20 @@ def create_app(
         else:
             state.feature_columns = state.model.feature_columns
 
-        if feature_source == "redis":
+        if feature_source in {"redis", "hybrid"}:
             state.redis = redis_client(redis_url)
         else:
             state.redis = None
 
+        if feature_source == "hybrid":
+            state.stream_state = StreamState(redis_url=redis_url)
+        else:
+            state.stream_state = None
+
         yield
 
         state.redis = None
+        state.stream_state = None
         state.model = None
 
     app = FastAPI(title="Fraud Lab API", lifespan=lifespan)
@@ -111,6 +125,14 @@ def create_app(
                     )
                 finally:
                     conn.close()
+            elif state.feature_source == "hybrid":
+                assert state.redis is not None and state.stream_state is not None
+                features, fetch_ms = fetch_features_hybrid(
+                    state.redis,
+                    state.stream_state.stream_redis,
+                    req.transaction_id,
+                    state.feature_columns,
+                )
             elif state.feature_source == "feast":
                 features, fetch_ms = fetch_features_feast(
                     req.transaction_id,

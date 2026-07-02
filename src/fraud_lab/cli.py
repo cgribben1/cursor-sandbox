@@ -20,6 +20,7 @@ from fraud_lab.metrics import CostConfig
 from fraud_lab.metrics import BLOCK_THRESHOLD, REVIEW_THRESHOLD
 from fraud_lab.model import SklearnFraudModel, replay, train_model
 from fraud_lab.replay_http import replay_api
+from fraud_lab.replay_kafka import run_kafka_replay_session
 from fraud_lab.storage import DEFAULT_DB_PATH
 from fraud_lab.stream_replay import replay_stream
 from fraud_lab.tracking import compare_runs, list_runs, load_run, save_run
@@ -133,6 +134,61 @@ def _run_replay(args: argparse.Namespace, model: SklearnFraudModel, prepared: Pa
             proc.terminate()
             proc.wait(timeout=5)
 
+    if getattr(args, "target", "batch") == "kafka":
+        import subprocess
+        import time as time_mod
+
+        port = args.api_port
+        api_url = f"http://127.0.0.1:{port}"
+        env = {
+            **__import__("os").environ,
+            "FRAUD_MODEL_PATH": str(Path(getattr(args, "output", None) or args.model)),
+            "FRAUD_FEATURE_SOURCE": "hybrid",
+            "FRAUD_DB_PATH": str(Path(args.db_path)),
+            "FRAUD_REDIS_URL": args.redis_url,
+            "FRAUD_PREPARED_PATH": str(prepared),
+        }
+        proc = subprocess.Popen(
+            [
+                sys.executable, "-m", "uvicorn",
+                "fraud_lab.api:app",
+                "--host", "127.0.0.1",
+                "--port", str(port),
+                "--log-level", "warning",
+            ],
+            env=env,
+        )
+        try:
+            for _ in range(50):
+                try:
+                    import httpx
+                    if httpx.get(f"{api_url}/health", timeout=1.0).status_code == 200:
+                        break
+                except Exception:
+                    time_mod.sleep(0.2)
+            else:
+                print("API failed to start")
+                sys.exit(1)
+
+            return run_kafka_replay_session(
+                prepared_path=prepared,
+                model=model,
+                db_path=Path(args.db_path),
+                redis_url=args.redis_url,
+                api_url=api_url,
+                train_frac=args.train_frac,
+                limit=args.limit,
+                log_every=args.log_every,
+                costs=costs,
+                rate=args.rate,
+                use_memory_bus=args.memory_bus,
+                kafka_bootstrap=args.kafka_bootstrap,
+                holdout_only=True,
+            )
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
     if getattr(args, "target", "batch") == "stream":
         df = pd.read_csv(prepared)
         train_df, holdout = temporal_split(
@@ -182,11 +238,12 @@ def cmd_seed_db(args: argparse.Namespace) -> None:
         train_frac=args.train_frac,
     )
     print(f"Seeded SQLite → {info['db_path']} ({info['rows']} rows, {info['cards']} cards)")
+    print("  Offline features only — velocity excluded from DB/Redis preload")
     if info.get("parquet"):
         print(f"Feast parquet → {info['parquet']}")
     if info.get("materialized"):
-        print("Feast materialized → Redis online store")
-    print(f"Legacy Redis warm → {info['redis_url']} ({info['warmed']} keys)")
+        print("Feast materialized → Redis online store (legacy feast mode)")
+    print(f"Offline Redis warm → {info['redis_url']} ({info['warmed']} keys)")
 
 
 def cmd_serve(args: argparse.Namespace) -> None:
@@ -202,6 +259,35 @@ def cmd_serve(args: argparse.Namespace) -> None:
     )
     print(f"Serving on :{args.port} — feature_source={args.feature_source}")
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+
+
+def cmd_stream_consumer(args: argparse.Namespace) -> None:
+    from fraud_lab.kafka_events import create_event_bus, run_stream_consumer
+    from fraud_lab.stream_state import StreamState
+
+    bus = create_event_bus(args.kafka_bootstrap, use_memory=args.memory_bus)
+    state = StreamState(redis_url=args.redis_url)
+    print(
+        f"Stream consumer running — topic={args.topic} "
+        f"bus={'memory' if args.memory_bus else args.kafka_bootstrap}"
+    )
+    run_stream_consumer(bus, state, topic=args.topic)
+
+
+def cmd_stream_warm(args: argparse.Namespace) -> None:
+    from fraud_lab.stream_state import StreamState
+
+    prepared = Path(args.input)
+    meta = load_meta(prepared)
+    df = pd.read_csv(prepared)
+    train_df, _ = temporal_split(
+        df, train_frac=args.train_frac, time_col=meta["time_col"]
+    )
+    state = StreamState(redis_url=args.redis_url)
+    if args.reset:
+        state.reset()
+    n = state.warm_from_dataframe(train_df, time_col=meta["time_col"])
+    print(f"Stream state warmed from {n} train rows (Redis DB {1})")
 
 
 def cmd_download(args: argparse.Namespace) -> None:
@@ -258,7 +344,7 @@ def cmd_replay(args: argparse.Namespace) -> None:
     if not model_path.exists():
         print(f"No model at {model_path}. Run: fraud-lab train")
         sys.exit(1)
-    if args.target == "api" and not Path(args.db_path).exists():
+    if args.target in ("api", "kafka") and args.target == "api" and not Path(args.db_path).exists():
         print("Database not found. Run: fraud-lab seed-db")
         sys.exit(1)
 
@@ -304,7 +390,7 @@ def cmd_iterate(args: argparse.Namespace) -> None:
     model.save(model_path)
     print(f"Saved model → {model_path}")
 
-    if args.target == "api" and not Path(args.db_path).exists():
+    if args.target in ("api", "kafka") and args.target == "api" and not Path(args.db_path).exists():
         print("Database not found. Run: fraud-lab seed-db")
         sys.exit(1)
 
@@ -325,7 +411,11 @@ def cmd_iterate(args: argparse.Namespace) -> None:
         "feature_source": (
             "stream"
             if args.target == "stream"
-            else (args.feature_source if args.target == "api" else "batch")
+            else (
+                "hybrid"
+                if args.target == "kafka"
+                else (args.feature_source if args.target == "api" else "batch")
+            )
         ),
         "cost_config": costs.__dict__,
     }
@@ -429,6 +519,19 @@ def _add_threshold_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--block-threshold", type=float, default=BLOCK_THRESHOLD)
 
 
+def _add_kafka_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--kafka-bootstrap",
+        default="localhost:19092",
+        help="Kafka/Redpanda bootstrap servers",
+    )
+    parser.add_argument(
+        "--memory-bus",
+        action="store_true",
+        help="Use in-memory bus instead of Kafka (dev/tests)",
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="E-commerce fraud detection lab")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -442,15 +545,35 @@ def main() -> None:
     seed.add_argument("--train-frac", type=float, default=0.7)
     seed.set_defaults(func=cmd_seed_db)
 
-    srv = sub.add_parser("serve", help="Run scoring API (feature source: db or redis)")
+    srv = sub.add_parser("serve", help="Run scoring API")
     srv.add_argument("-m", "--model", default="models/fraud_model.joblib")
     srv.add_argument("-i", "--input", default=str(DEFAULT_PREPARED))
-    srv.add_argument("--feature-source", choices=["db", "redis", "feast"], default="db")
+    srv.add_argument(
+        "--feature-source",
+        choices=["db", "redis", "feast", "hybrid"],
+        default="db",
+    )
     srv.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
     srv.add_argument("--redis-url", default=DEFAULT_REDIS_URL)
     srv.add_argument("--host", default="127.0.0.1")
     srv.add_argument("--port", type=int, default=8000)
     srv.set_defaults(func=cmd_serve)
+
+    warm = sub.add_parser("stream-warm", help="Warm stream Redis state from train period")
+    warm.add_argument("-i", "--input", default=str(DEFAULT_PREPARED))
+    warm.add_argument("--redis-url", default=DEFAULT_REDIS_URL)
+    warm.add_argument("--train-frac", type=float, default=0.7)
+    warm.add_argument("--reset", action="store_true", help="Flush stream Redis DB first")
+    warm.set_defaults(func=cmd_stream_warm)
+
+    consumer = sub.add_parser(
+        "stream-consumer",
+        help="Run Kafka consumer → streaming features in Redis",
+    )
+    consumer.add_argument("--redis-url", default=DEFAULT_REDIS_URL)
+    consumer.add_argument("--topic", default="fraud.transactions")
+    _add_kafka_args(consumer)
+    consumer.set_defaults(func=cmd_stream_consumer)
 
     dl = sub.add_parser("download", help="Download IEEE-CIS from Kaggle")
     dl.add_argument("-o", "--output", default=str(DEFAULT_RAW_DIR))
@@ -477,12 +600,16 @@ def main() -> None:
     rpl.add_argument("--train-frac", type=float, default=0.7)
     rpl.add_argument(
         "--target",
-        choices=["batch", "api", "stream"],
+        choices=["batch", "api", "stream", "kafka"],
         default="batch",
-        help="batch=in-process, api=HTTP, stream=online Redis velocity",
+        help="batch, api=HTTP, stream=direct Redis, kafka=hybrid API via event bus",
     )
-    rpl.add_argument("--feature-source", choices=["db", "redis", "feast"], default="db",
-                     help="Where API loads features (api target only)")
+    rpl.add_argument(
+        "--feature-source",
+        choices=["db", "redis", "feast", "hybrid"],
+        default="db",
+        help="API feature source (api target only; kafka always uses hybrid)",
+    )
     rpl.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
     rpl.add_argument("--redis-url", default=DEFAULT_REDIS_URL)
     rpl.add_argument("--api-port", type=int, default=8000)
@@ -491,6 +618,7 @@ def main() -> None:
     rpl.add_argument("--log-every", type=int, default=500)
     rpl.add_argument("--measure-latency", action="store_true",
                      help="Score row-by-row to capture latency (slower)")
+    _add_kafka_args(rpl)
     _add_cost_args(rpl)
     rpl.set_defaults(func=cmd_replay)
 
@@ -507,10 +635,14 @@ def main() -> None:
     it.add_argument("--train-frac", type=float, default=0.7)
     it.add_argument(
         "--target",
-        choices=["batch", "api", "stream"],
+        choices=["batch", "api", "stream", "kafka"],
         default="batch",
     )
-    it.add_argument("--feature-source", choices=["db", "redis", "feast"], default="db")
+    it.add_argument(
+        "--feature-source",
+        choices=["db", "redis", "feast", "hybrid"],
+        default="db",
+    )
     it.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
     it.add_argument("--redis-url", default=DEFAULT_REDIS_URL)
     it.add_argument("--api-port", type=int, default=8000)
@@ -519,6 +651,7 @@ def main() -> None:
     it.add_argument("--log-every", type=int, default=5000)
     it.add_argument("--runs-dir", default="runs")
     it.add_argument("--measure-latency", action="store_true")
+    _add_kafka_args(it)
     _add_threshold_args(it)
     _add_cost_args(it)
     it.set_defaults(func=cmd_iterate)

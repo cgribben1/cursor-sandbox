@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
 
@@ -9,6 +10,7 @@ import redis
 from fraud_lab.feast_engineering import WINDOW_1H, WINDOW_24H, WINDOW_30MIN
 
 STREAM_KEY_PREFIX = "stream"
+STREAM_TXN_PREFIX = "stream:txn:"
 STREAM_REDIS_DB = 1
 
 
@@ -29,14 +31,18 @@ class StreamState:
     """Incremental online feature state backed by Redis sorted sets."""
 
     def __init__(self, redis_url: str = "redis://localhost:6379/0") -> None:
+        self._redis_url = redis_url
         self._redis = redis.Redis.from_url(
             _stream_redis_url(redis_url, STREAM_REDIS_DB),
             decode_responses=True,
         )
 
+    @property
+    def stream_redis(self) -> redis.Redis:
+        return self._redis
+
     def reset(self) -> None:
-        for key in self._redis.scan_iter(f"{STREAM_KEY_PREFIX}:*"):
-            self._redis.delete(key)
+        self._redis.flushdb()
 
     def _events_key(self, card1: int) -> str:
         return f"{STREAM_KEY_PREFIX}:card:{card1}:events"
@@ -81,6 +87,52 @@ class StreamState:
         self._redis.incr(self._amt_count_key(card1))
         self._redis.incrbyfloat(self._amt_sum_key(card1), amount)
 
+    def process_event(
+        self,
+        *,
+        card1: int,
+        transaction_dt: int,
+        transaction_id: int,
+        amount: float,
+        store: bool = True,
+    ) -> dict[str, float | int]:
+        """
+        Consume one checkout event: compute streaming features, update state,
+        optionally persist per-txn features for the hybrid API.
+        """
+        amt_ratio = self.amt_vs_card_mean(card1, amount)
+        self.append_event(card1, transaction_dt, transaction_id)
+        vel = self.velocity(card1, transaction_dt)
+        self.update_amount_stats(card1, amount)
+
+        streaming = {
+            "txns_last_30min": vel.txns_last_30min,
+            "txns_last_hour": vel.txns_last_hour,
+            "txns_last_day": vel.txns_last_day,
+            "amt_vs_card_mean": amt_ratio,
+        }
+        if store:
+            self._redis.set(
+                f"{STREAM_TXN_PREFIX}{transaction_id}",
+                json.dumps(streaming),
+            )
+        return streaming
+
+    def wait_for_streaming_features(
+        self,
+        transaction_id: int,
+        *,
+        timeout_s: float = 5.0,
+        poll_interval_s: float = 0.01,
+    ) -> bool:
+        deadline = time.perf_counter() + timeout_s
+        key = f"{STREAM_TXN_PREFIX}{transaction_id}"
+        while time.perf_counter() < deadline:
+            if self._redis.exists(key):
+                return True
+            time.sleep(poll_interval_s)
+        return False
+
     def warm_from_dataframe(
         self,
         df: pd.DataFrame,
@@ -114,16 +166,16 @@ class StreamState:
         txn_id = int(row["TransactionID"])
         amount = float(row["TransactionAmt"])
 
-        self.append_event(card1, dt, txn_id)
-        vel = self.velocity(card1, dt)
-        amt_ratio = self.amt_vs_card_mean(card1, amount)
-        self.update_amount_stats(card1, amount)
+        streaming = self.process_event(
+            card1=card1,
+            transaction_dt=dt,
+            transaction_id=txn_id,
+            amount=amount,
+            store=True,
+        )
 
         features = {col: row[col] for col in feature_columns if col in row.index}
-        features["txns_last_30min"] = vel.txns_last_30min
-        features["txns_last_hour"] = vel.txns_last_hour
-        features["txns_last_day"] = vel.txns_last_day
-        features["amt_vs_card_mean"] = amt_ratio
+        features.update(streaming)
 
         fetch_ms = (time.perf_counter() - start) * 1000
         return features, fetch_ms

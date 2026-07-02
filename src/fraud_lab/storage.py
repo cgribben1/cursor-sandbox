@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from fraud_lab.feast_engineering import offline_feature_columns
 from fraud_lab.ieee import DEFAULT_PREPARED, load_meta
 
 DEFAULT_DB_PATH = Path("data/fraud.db")
@@ -21,10 +22,11 @@ def connect(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
 
 
 def _transaction_columns(feature_columns: list[str]) -> list[str]:
+    """Wide table columns for SQLite — offline features only (no velocity)."""
     base = ["TransactionID", "TransactionDT", "TransactionAmt", "isFraud", "card1"]
     seen = set(base)
     cols = list(base)
-    for col in feature_columns:
+    for col in offline_feature_columns(feature_columns):
         if col not in seen:
             cols.append(col)
             seen.add(col)
@@ -37,8 +39,7 @@ def init_schema(conn: sqlite3.Connection, feature_columns: list[str]) -> None:
     for col in cols:
         if col in {"TransactionID", "TransactionDT", "isFraud", "card1", "ProductCD",
                    "P_emaildomain", "R_emaildomain", "DeviceType", "has_identity", "hour",
-                   "txns_last_30min", "txns_last_hour", "txns_last_day", "email_mismatch",
-                   "is_night"}:
+                   "email_mismatch", "is_night"}:
             col_defs.append(f'"{col}" INTEGER')
         else:
             col_defs.append(f'"{col}" REAL')
@@ -142,7 +143,8 @@ def fetch_features_db(
 
     fetch_ms = (time.perf_counter() - start) * 1000
 
-    features = {col: txn[col] for col in feature_columns if col in txn.keys()}
+    offline_cols = offline_feature_columns(feature_columns)
+    features = {col: txn[col] for col in offline_cols if col in txn.keys()}
 
     return features, fetch_ms
 
