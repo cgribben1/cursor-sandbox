@@ -1,0 +1,5 @@
+{"run_id": "iter-001", "name": "baseline", "timestamp": "2026-07-02T11:47:17.654444+00:00", "path": "runs/iter-001-baseline", "model": "logistic", "f1": 0.0881, "pr_auc": 0.2, "net_value_usd": -201202.41, "review_queue_size": 106083}
+{"run_id": "iter-002", "name": "api-db", "timestamp": "2026-07-02T12:06:12.214531+00:00", "path": "runs/iter-002-api-db", "model": "logistic", "f1": 0.1072, "pr_auc": 0.3265, "net_value_usd": 5447.95, "review_queue_size": 2993}
+{"run_id": "iter-003", "name": "api-redis", "timestamp": "2026-07-02T12:06:47.902351+00:00", "path": "runs/iter-003-api-redis", "model": "logistic", "f1": 0.1072, "pr_auc": 0.3265, "net_value_usd": 5447.95, "review_queue_size": 2993}
+{"run_id": "iter-004", "name": "feast-v1", "timestamp": "2026-07-02T12:25:37.560952+00:00", "path": "runs/iter-004-feast-v1", "model": "logistic", "f1": 0.0, "pr_auc": 0.046, "net_value_usd": -5168.24, "review_queue_size": 0}
+{"run_id": "iter-005", "name": "feast-v1", "timestamp": "2026-07-02T12:26:42.954238+00:00", "path": "runs/iter-005-feast-v1", "model": "logistic", "f1": 0.1237, "pr_auc": 0.2608, "net_value_usd": -4194.66, "review_queue_size": 447}
