@@ -1,0 +1,208 @@
+{
+  "run_id": "iter-001",
+  "name": "baseline",
+  "description": "Logistic regression, 35 features, review=0.3 block=0.7",
+  "notes": "",
+  "timestamp": "2026-07-02T11:47:17.654444+00:00",
+  "git_commit": "a72e7e67b78eee2f8245737e3ee43aacd6f5830e",
+  "config": {
+    "estimator": "logistic",
+    "train_frac": 0.7,
+    "review_threshold": 0.3,
+    "block_threshold": 0.7,
+    "feature_count": 35,
+    "feature_columns": [
+      "TransactionAmt",
+      "ProductCD",
+      "card1",
+      "card2",
+      "card3",
+      "card5",
+      "addr1",
+      "dist1",
+      "P_emaildomain",
+      "R_emaildomain",
+      "C1",
+      "C2",
+      "C3",
+      "C4",
+      "C5",
+      "C13",
+      "C14",
+      "D1",
+      "D2",
+      "D3",
+      "D4",
+      "D15",
+      "id_01",
+      "id_02",
+      "id_03",
+      "id_04",
+      "id_05",
+      "id_13",
+      "id_14",
+      "id_17",
+      "id_18",
+      "DeviceType",
+      "has_identity",
+      "log_amount",
+      "hour"
+    ],
+    "prepared_path": "data/ieee/prepared.csv",
+    "model_path": "models/fraud_model.joblib",
+    "replay_limit": null,
+    "cost_config": {
+      "review_cost_usd": 5.0,
+      "block_legit_cost_usd": 50.0,
+      "analyst_minutes_per_review": 3.0,
+      "fraud_loss_multiplier": 1.0,
+      "fraud_saved_multiplier": 1.0
+    }
+  },
+  "train_metrics": {
+    "train": {
+      "split": "train",
+      "n": 413378,
+      "fraud_rate": 0.0352,
+      "precision": 0.0456,
+      "recall": 0.9242,
+      "f1": 0.0868,
+      "review_threshold": 0.3,
+      "confusion": {
+        "tn": 117312,
+        "fp": 281528,
+        "fn": 1102,
+        "tp": 13436
+      },
+      "roc_auc": 0.7595,
+      "pr_auc": 0.151
+    },
+    "test": {
+      "split": "test (temporal)",
+      "n": 177162,
+      "fraud_rate": 0.0346,
+      "precision": 0.0463,
+      "recall": 0.8989,
+      "f1": 0.0881,
+      "review_threshold": 0.3,
+      "confusion": {
+        "tn": 57703,
+        "fp": 113334,
+        "fn": 619,
+        "tp": 5506
+      },
+      "roc_auc": 0.7652,
+      "pr_auc": 0.2,
+      "split_dt": 10437996
+    }
+  },
+  "evaluation": {
+    "model": {
+      "split": "replay",
+      "n": 177162,
+      "fraud_rate": 0.0346,
+      "precision": 0.0463,
+      "recall": 0.8989,
+      "f1": 0.0881,
+      "review_threshold": 0.3,
+      "confusion": {
+        "tn": 57703,
+        "fp": 113334,
+        "fn": 619,
+        "tp": 5506
+      },
+      "roc_auc": 0.7652,
+      "pr_auc": 0.2
+    },
+    "prediction_distribution": {
+      "n": 177162,
+      "prob_histogram": {
+        "bins": [
+          0.0,
+          0.1,
+          0.2,
+          0.3,
+          0.4,
+          0.5,
+          0.6,
+          0.7,
+          0.8,
+          0.9,
+          1.0
+        ],
+        "counts": [
+          7604,
+          18038,
+          32680,
+          47314,
+          31759,
+          18231,
+          8779,
+          6462,
+          4832,
+          1463
+        ]
+      },
+      "prob_percentiles": {
+        "p10": 0.1643,
+        "p25": 0.2646,
+        "p50": 0.3638,
+        "p75": 0.4813,
+        "p90": 0.6377,
+        "p95": 0.7596,
+        "p99": 0.888
+      },
+      "mean_prob": 0.385,
+      "mean_prob_fraud": 0.595,
+      "mean_prob_legit": 0.3775,
+      "score_separation": 0.2176,
+      "actions": {
+        "allow": 58322,
+        "review": 106083,
+        "block": 12757
+      },
+      "action_rates": {
+        "allow": 0.3292,
+        "review": 0.5988,
+        "block": 0.072
+      },
+      "flagged_rate": 0.6708
+    },
+    "business": {
+      "cost_config": {
+        "review_cost_usd": 5.0,
+        "block_legit_cost_usd": 50.0,
+        "analyst_minutes_per_review": 3.0,
+        "fraud_loss_multiplier": 1.0,
+        "fraud_saved_multiplier": 1.0
+      },
+      "fraud_prevented_usd": 909064.35,
+      "fraud_missed_usd": 57451.76,
+      "false_review_cost_usd": 530415.0,
+      "false_block_cost_usd": 522400.0,
+      "gross_loss_usd": 1110266.76,
+      "net_value_usd": -201202.41,
+      "review_queue_size": 106083,
+      "analyst_hours": 5304.15,
+      "counts": {
+        "true_positives": 5506,
+        "false_positives": 113334,
+        "false_negatives": 619,
+        "true_negatives": 57703,
+        "blocked_legit": 10448,
+        "reviewed_legit": 102886,
+        "blocked_fraud": 2309,
+        "reviewed_fraud": 3197
+      }
+    },
+    "system": {
+      "mode": "batch_replay",
+      "wall_clock_seconds": 0.302,
+      "throughput_tps": 586409.58,
+      "n_scored": 177162,
+      "error_count": 0,
+      "error_rate": 0.0,
+      "latency_ms": null
+    }
+  }
+}
