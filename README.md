@@ -37,10 +37,30 @@ fraud-lab train                       # temporal split: first 70% → train
 ### 4. Replay the future as "live" scoring
 
 ```bash
-fraud-lab replay                      # score last 30% one-by-one
-fraud-lab replay --rate 50            # 50 txns/sec
-fraud-lab replay --limit 5000         # first 5000 holdout rows only
+fraud-lab replay                      # score last 30% (batch, fast)
+fraud-lab replay --rate 50            # 50 txns/sec (streaming simulation)
+fraud-lab replay --measure-latency    # row-by-row latency percentiles
 ```
+
+### 5. Record an iteration (train + replay + manifest)
+
+```bash
+fraud-lab iterate --name baseline \
+  --description "Logistic regression, default thresholds"
+
+fraud-lab runs list
+fraud-lab runs show iter-001
+fraud-lab runs compare iter-001 iter-002
+```
+
+Each iteration saves `runs/iter-NNN-<name>/manifest.json` with:
+
+- **Model metrics** — precision, recall, F1, PR-AUC, ROC-AUC, confusion matrix
+- **Business outcomes** — fraud prevented/missed USD, review costs, net value, analyst hours
+- **Prediction distribution** — score histogram, percentiles, action rates, class separation
+- **System metrics** — throughput/latency today; API/Kafka/Redis fields reserved for later
+
+Tune business assumptions with `--review-cost`, `--block-fp-cost`, `--analyst-minutes`.
 
 ## How train vs test works
 
@@ -62,10 +82,12 @@ No random shuffle. No Kaggle test file needed.
 ```
 src/fraud_lab/
   ieee.py        # download, prepare, temporal split
+  metrics.py     # model, business, distribution, system metrics
+  tracking.py    # iteration manifests
   model.py       # sklearn classifier + replay
   cli.py         # all commands
+runs/            # iteration manifests (see runs/README.md)
 data/ieee/raw/   # Kaggle CSVs (gitignored)
-data/ieee/prepared.csv
 models/
 ```
 
@@ -76,11 +98,13 @@ models/
 | `download` | Pull IEEE-CIS from Kaggle |
 | `prepare` | Join, feature-engineer, save CSV |
 | `train` | Fit model (temporal split) |
-| `replay` | Stream holdout data, score live |
+| `replay` | Score holdout, report metrics |
+| `iterate` | Train + replay + save iteration manifest |
+| `runs list/show/compare` | Inspect iteration history |
 | `score` | Score one sample transaction |
 
 ## Tests
 
 ```bash
-pytest   # synthetic IEEE tests (no Kaggle needed)
+pytest   # synthetic IEEE + tracking tests (no Kaggle needed)
 ```

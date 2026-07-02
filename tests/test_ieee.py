@@ -98,3 +98,6 @@ def test_ieee_temporal_train_and_replay(tmp_path):
     results = replay(model, replay_df.head(200), label_col="isFraud", log_every=1000)
     assert results["n"] == 200
     assert "precision" in results
+    assert "evaluation" in results
+    assert "business" in results["evaluation"]
+    assert "prediction_distribution" in results["evaluation"]
