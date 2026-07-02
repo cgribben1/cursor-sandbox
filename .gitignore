@@ -1,6 +1,7 @@
 data/
 data/ieee/
 data/fraud.db
+data/feast/
 models/*.joblib
 __pycache__/
 *.py[cod]

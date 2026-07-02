@@ -5,7 +5,7 @@ E-commerce **checkout fraud detection** on IEEE-CIS Kaggle data.
 ## Setup
 
 ```bash
-pip install -e ".[kaggle,api]"
+pip install -e ".[kaggle,api,feast]"
 ```
 
 Optional Postgres + Redis via Docker:

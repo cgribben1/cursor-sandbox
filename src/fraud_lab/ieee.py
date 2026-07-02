@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from fraud_lab.feast_engineering import ENGINEERED_COLUMNS, engineer_features
+
 IEEE_COMPETITION = "ieee-fraud-detection"
 DEFAULT_RAW_DIR = Path("data/ieee/raw")
 DEFAULT_PREPARED = Path("data/ieee/prepared.csv")
@@ -159,12 +161,25 @@ def prepare(
         if df[col].isna().any():
             df[col] = df[col].fillna(-1)
 
+    df = engineer_features(df, time_col=TIME_COL)
+
+    numeric_cols = [
+        c
+        for c in df.columns
+        if c not in {ID_COL, LABEL_COL, TIME_COL, "event_timestamp"}
+        and df[c].dtype in ("int64", "float64", "int32", "float32", "uint8", "int8")
+    ]
+    for col in numeric_cols:
+        if df[col].isna().any():
+            df[col] = df[col].fillna(-1)
+
     # Sort by time — critical for temporal split / replay
     df = df.sort_values(TIME_COL).reset_index(drop=True)
 
     feature_cols = [c for c in numeric_cols if c != LABEL_COL]
     meta = {
         "feature_columns": feature_cols,
+        "engineered_columns": ENGINEERED_COLUMNS,
         "train_frac": train_frac,
         "split_dt": int(df[TIME_COL].quantile(train_frac)),
         "n_rows": len(df),
@@ -179,7 +194,7 @@ def prepare(
     meta_path.write_text(json.dumps(meta, indent=2))
 
     print(f"Prepared {len(df)} rows ({df[LABEL_COL].sum()} fraud) → {output}")
-    print(f"  features: {len(feature_cols)}")
+    print(f"  features: {len(feature_cols)} ({len(ENGINEERED_COLUMNS)} engineered)")
     print(f"  temporal split at {TIME_COL}={meta['split_dt']}")
     return df
 

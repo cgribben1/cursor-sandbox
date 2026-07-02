@@ -9,13 +9,13 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from fraud_lab.feast_integration import FEATURE_REPO, fetch_features_feast
 from fraud_lab.feature_store import DEFAULT_REDIS_URL, fetch_features_redis, redis_client
 from fraud_lab.ieee import load_meta
-from fraud_lab.metrics import BLOCK_THRESHOLD, REVIEW_THRESHOLD
-from fraud_lab.model import SklearnFraudModel, probability_to_action
+from fraud_lab.model import SklearnFraudModel
 from fraud_lab.storage import DEFAULT_DB_PATH, connect, fetch_features_db
 
-FeatureSource = Literal["db", "redis"]
+FeatureSource = Literal["db", "redis", "feast"]
 
 
 class ScoreRequest(BaseModel):
@@ -28,7 +28,7 @@ class ScoreResponse(BaseModel):
     action: str
     model_name: str
     feature_source: str
-    fetch_latency_ms: float = Field(description="Time to load features from DB or Redis")
+    fetch_latency_ms: float = Field(description="Time to load features from DB, Redis, or Feast")
     predict_latency_ms: float = Field(description="Time for model inference only")
     total_latency_ms: float
 
@@ -45,6 +45,7 @@ class AppState:
     feature_source: FeatureSource = "db"
     db_path: Path = DEFAULT_DB_PATH
     redis_url: str = DEFAULT_REDIS_URL
+    feast_repo: Path = FEATURE_REPO
     redis = None
 
 
@@ -57,6 +58,7 @@ def create_app(
     feature_source: FeatureSource = "db",
     db_path: Path = DEFAULT_DB_PATH,
     redis_url: str = DEFAULT_REDIS_URL,
+    feast_repo: Path = FEATURE_REPO,
     prepared_path: Path | None = None,
 ) -> FastAPI:
     @asynccontextmanager
@@ -65,6 +67,7 @@ def create_app(
         state.feature_source = feature_source
         state.db_path = db_path
         state.redis_url = redis_url
+        state.feast_repo = feast_repo
 
         if prepared_path and prepared_path.exists():
             meta = load_meta(prepared_path)
@@ -72,10 +75,10 @@ def create_app(
         else:
             state.feature_columns = state.model.feature_columns
 
-        if feature_source == "db":
-            state.redis = None
-        else:
+        if feature_source == "redis":
             state.redis = redis_client(redis_url)
+        else:
+            state.redis = None
 
         yield
 
@@ -108,6 +111,12 @@ def create_app(
                     )
                 finally:
                     conn.close()
+            elif state.feature_source == "feast":
+                features, fetch_ms = fetch_features_feast(
+                    req.transaction_id,
+                    state.feature_columns,
+                    repo_path=state.feast_repo,
+                )
             else:
                 assert state.redis is not None
                 features, fetch_ms = fetch_features_redis(
@@ -145,6 +154,7 @@ def make_app_from_env() -> FastAPI:
         feature_source=os.environ.get("FRAUD_FEATURE_SOURCE", "db"),  # type: ignore[arg-type]
         db_path=Path(os.environ.get("FRAUD_DB_PATH", str(DEFAULT_DB_PATH))),
         redis_url=os.environ.get("FRAUD_REDIS_URL", DEFAULT_REDIS_URL),
+        feast_repo=Path(os.environ.get("FRAUD_FEAST_REPO", str(FEATURE_REPO))),
         prepared_path=Path(os.environ.get("FRAUD_PREPARED_PATH", "data/ieee/prepared.csv")),
     )
 

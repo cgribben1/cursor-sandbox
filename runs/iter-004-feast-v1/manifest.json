@@ -1,0 +1,235 @@
+{
+  "run_id": "iter-004",
+  "name": "feast-v1",
+  "description": "Feast + velocity features",
+  "notes": "",
+  "timestamp": "2026-07-02T12:25:37.560952+00:00",
+  "git_commit": "330426a9f3a92713e48d18853ab2ed10092cddad",
+  "config": {
+    "estimator": "logistic",
+    "train_frac": 0.7,
+    "review_threshold": 0.3,
+    "block_threshold": 0.7,
+    "feature_count": 41,
+    "feature_columns": [
+      "TransactionAmt",
+      "ProductCD",
+      "card1",
+      "card2",
+      "card3",
+      "card5",
+      "addr1",
+      "dist1",
+      "P_emaildomain",
+      "R_emaildomain",
+      "C1",
+      "C2",
+      "C3",
+      "C4",
+      "C5",
+      "C13",
+      "C14",
+      "D1",
+      "D2",
+      "D3",
+      "D4",
+      "D15",
+      "id_01",
+      "id_02",
+      "id_03",
+      "id_04",
+      "id_05",
+      "id_13",
+      "id_14",
+      "id_17",
+      "id_18",
+      "DeviceType",
+      "has_identity",
+      "log_amount",
+      "hour",
+      "email_mismatch",
+      "is_night",
+      "txns_last_30min",
+      "txns_last_hour",
+      "txns_last_day",
+      "amt_vs_card_mean"
+    ],
+    "prepared_path": "data/ieee/prepared.csv",
+    "model_path": "models/fraud_model.joblib",
+    "replay_limit": 1000,
+    "replay_target": "api",
+    "feature_source": "feast",
+    "cost_config": {
+      "review_cost_usd": 5.0,
+      "block_legit_cost_usd": 50.0,
+      "analyst_minutes_per_review": 3.0,
+      "fraud_loss_multiplier": 1.0,
+      "fraud_saved_multiplier": 1.0
+    }
+  },
+  "train_metrics": {
+    "train": {
+      "split": "train",
+      "n": 3500,
+      "fraud_rate": 0.0317,
+      "precision": 0.053,
+      "recall": 0.9459,
+      "f1": 0.1003,
+      "review_threshold": 0.3,
+      "confusion": {
+        "tn": 1511,
+        "fp": 1878,
+        "fn": 6,
+        "tp": 105
+      },
+      "roc_auc": 0.8155,
+      "pr_auc": 0.1653
+    },
+    "test": {
+      "split": "test (temporal)",
+      "n": 1500,
+      "fraud_rate": 0.042,
+      "precision": 0.0591,
+      "recall": 0.7778,
+      "f1": 0.1099,
+      "review_threshold": 0.3,
+      "confusion": {
+        "tn": 657,
+        "fp": 780,
+        "fn": 14,
+        "tp": 49
+      },
+      "roc_auc": 0.7095,
+      "pr_auc": 0.2029,
+      "split_dt": 10374920
+    }
+  },
+  "evaluation": {
+    "model": {
+      "split": "api_replay",
+      "n": 1000,
+      "fraud_rate": 0.046,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "review_threshold": 0.3,
+      "confusion": {
+        "tn": 954,
+        "fp": 0,
+        "fn": 46,
+        "tp": 0
+      },
+      "roc_auc": 0.5,
+      "pr_auc": 0.046
+    },
+    "prediction_distribution": {
+      "n": 1000,
+      "prob_histogram": {
+        "bins": [
+          0.0,
+          0.1,
+          0.2,
+          0.3,
+          0.4,
+          0.5,
+          0.6,
+          0.7,
+          0.8,
+          0.9,
+          1.0
+        ],
+        "counts": [
+          1000,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "prob_percentiles": {
+        "p10": 0.0,
+        "p25": 0.0,
+        "p50": 0.0,
+        "p75": 0.0,
+        "p90": 0.0,
+        "p95": 0.0,
+        "p99": 0.0
+      },
+      "mean_prob": 0.0,
+      "mean_prob_fraud": 0.0,
+      "mean_prob_legit": 0.0,
+      "score_separation": 0.0,
+      "actions": {
+        "allow": 1000,
+        "review": 0,
+        "block": 0
+      },
+      "action_rates": {
+        "allow": 1.0,
+        "review": 0.0,
+        "block": 0.0
+      },
+      "flagged_rate": 0.0
+    },
+    "business": {
+      "cost_config": {
+        "review_cost_usd": 5.0,
+        "block_legit_cost_usd": 50.0,
+        "analyst_minutes_per_review": 3.0,
+        "fraud_loss_multiplier": 1.0,
+        "fraud_saved_multiplier": 1.0
+      },
+      "fraud_prevented_usd": 0.0,
+      "fraud_missed_usd": 5168.24,
+      "false_review_cost_usd": 0.0,
+      "false_block_cost_usd": 0.0,
+      "gross_loss_usd": 5168.24,
+      "net_value_usd": -5168.24,
+      "review_queue_size": 0,
+      "analyst_hours": 0.0,
+      "counts": {
+        "true_positives": 0,
+        "false_positives": 0,
+        "false_negatives": 46,
+        "true_negatives": 954,
+        "blocked_legit": 0,
+        "reviewed_legit": 0,
+        "blocked_fraud": 0,
+        "reviewed_fraud": 0
+      }
+    },
+    "system": {
+      "mode": "api_feast",
+      "n_scored": 1000,
+      "wall_clock_seconds": 8.454,
+      "throughput_tps": 118.28,
+      "error_count": 1000,
+      "error_rate": 1.0,
+      "latency_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "mean": 0.0
+      },
+      "feature_source": "feast",
+      "api_url": "http://127.0.0.1:8000",
+      "fetch_latency_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "mean": 0.0
+      },
+      "predict_latency_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "mean": 0.0
+      }
+    }
+  }
+}

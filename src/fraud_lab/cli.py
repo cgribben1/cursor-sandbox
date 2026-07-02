@@ -161,7 +161,11 @@ def cmd_seed_db(args: argparse.Namespace) -> None:
         train_frac=args.train_frac,
     )
     print(f"Seeded SQLite → {info['db_path']} ({info['rows']} rows, {info['cards']} cards)")
-    print(f"Warmed Redis → {info['redis_url']} ({info['warmed']} keys)")
+    if info.get("parquet"):
+        print(f"Feast parquet → {info['parquet']}")
+    if info.get("materialized"):
+        print("Feast materialized → Redis online store")
+    print(f"Legacy Redis warm → {info['redis_url']} ({info['warmed']} keys)")
 
 
 def cmd_serve(args: argparse.Namespace) -> None:
@@ -416,7 +420,7 @@ def main() -> None:
     srv = sub.add_parser("serve", help="Run scoring API (feature source: db or redis)")
     srv.add_argument("-m", "--model", default="models/fraud_model.joblib")
     srv.add_argument("-i", "--input", default=str(DEFAULT_PREPARED))
-    srv.add_argument("--feature-source", choices=["db", "redis"], default="db")
+    srv.add_argument("--feature-source", choices=["db", "redis", "feast"], default="db")
     srv.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
     srv.add_argument("--redis-url", default=DEFAULT_REDIS_URL)
     srv.add_argument("--host", default="127.0.0.1")
@@ -448,7 +452,7 @@ def main() -> None:
     rpl.add_argument("--train-frac", type=float, default=0.7)
     rpl.add_argument("--target", choices=["batch", "api"], default="batch",
                      help="batch=in-process, api=HTTP scoring service")
-    rpl.add_argument("--feature-source", choices=["db", "redis"], default="db",
+    rpl.add_argument("--feature-source", choices=["db", "redis", "feast"], default="db",
                      help="Where API loads features (api target only)")
     rpl.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
     rpl.add_argument("--redis-url", default=DEFAULT_REDIS_URL)
@@ -473,7 +477,7 @@ def main() -> None:
     it.add_argument("--model", choices=["logistic", "random_forest"], default="logistic")
     it.add_argument("--train-frac", type=float, default=0.7)
     it.add_argument("--target", choices=["batch", "api"], default="batch")
-    it.add_argument("--feature-source", choices=["db", "redis"], default="db")
+    it.add_argument("--feature-source", choices=["db", "redis", "feast"], default="db")
     it.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
     it.add_argument("--redis-url", default=DEFAULT_REDIS_URL)
     it.add_argument("--api-port", type=int, default=8000)

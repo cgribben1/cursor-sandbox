@@ -30,7 +30,7 @@ def test_db_fetch_returns_features(seeded_db):
     features, fetch_ms = fetch_features_db(conn, 1, meta["feature_columns"])
     assert "TransactionAmt" in features
     assert fetch_ms >= 0
-    assert "card_txn_count" in features
+    assert "txns_last_hour" in features
 
 
 def test_redis_and_db_return_same_model_features(seeded_db):

@@ -90,7 +90,13 @@ def seed_and_warm(
     *,
     holdout_only: bool = False,
     train_frac: float = 0.7,
+    materialize_feast_store: bool = True,
 ) -> dict:
+    from fraud_lab.feast_integration import (
+        apply_feast,
+        export_feast_parquet,
+        materialize_feast,
+    )
     from fraud_lab.storage import seed_database
 
     db_info = seed_database(
@@ -99,9 +105,16 @@ def seed_and_warm(
         holdout_only=holdout_only,
         train_frac=train_frac,
     )
-    # Copy meta next to db for warm_redis
     meta = load_meta(prepared_path)
     (db_path.parent / "meta.json").write_text(json.dumps(meta, indent=2))
 
+    parquet_path = export_feast_parquet(prepared_path)
+    feast_info: dict = {"parquet": str(parquet_path)}
+
+    if materialize_feast_store:
+        apply_feast()
+        materialize_feast()
+        feast_info["materialized"] = True
+
     redis_info = warm_redis(db_path, redis_url)
-    return {**db_info, **redis_info}
+    return {**db_info, **feast_info, **redis_info}

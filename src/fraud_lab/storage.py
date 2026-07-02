@@ -36,7 +36,9 @@ def init_schema(conn: sqlite3.Connection, feature_columns: list[str]) -> None:
     col_defs = []
     for col in cols:
         if col in {"TransactionID", "TransactionDT", "isFraud", "card1", "ProductCD",
-                   "P_emaildomain", "R_emaildomain", "DeviceType", "has_identity", "hour"}:
+                   "P_emaildomain", "R_emaildomain", "DeviceType", "has_identity", "hour",
+                   "txns_last_30min", "txns_last_hour", "txns_last_day", "email_mismatch",
+                   "is_night"}:
             col_defs.append(f'"{col}" INTEGER')
         else:
             col_defs.append(f'"{col}" REAL')
@@ -78,10 +80,9 @@ def seed_database(
         _, df = temporal_split(df, train_frac=train_frac, time_col=meta["time_col"])
 
     conn = connect(db_path)
+    conn.execute("DROP TABLE IF EXISTS transactions")
+    conn.execute("DROP TABLE IF EXISTS card_stats")
     init_schema(conn, feature_columns)
-
-    conn.execute("DELETE FROM transactions")
-    conn.execute("DELETE FROM card_stats")
 
     cols = _transaction_columns(feature_columns)
     placeholders = ", ".join("?" for _ in cols)
@@ -132,26 +133,16 @@ def fetch_features_db(
         raise KeyError(f"Transaction {transaction_id} not found in database")
 
     card1 = int(txn["card1"])
-    txn_dt = int(txn["TransactionDT"])
 
-    card_stats = conn.execute(
+    # Second lookup simulates normalized schema (card dimension table)
+    conn.execute(
         "SELECT txn_count, mean_amt FROM card_stats WHERE card1 = ?",
         (card1,),
-    ).fetchone()
-
-    # Simulates an expensive aggregation query at request time (no precompute)
-    conn.execute(
-        'SELECT COUNT(*) FROM transactions WHERE card1 = ? '
-        'AND "TransactionDT" BETWEEN ? AND ?',
-        (card1, txn_dt - 3600, txn_dt),
     ).fetchone()
 
     fetch_ms = (time.perf_counter() - start) * 1000
 
     features = {col: txn[col] for col in feature_columns if col in txn.keys()}
-    if card_stats:
-        features["card_txn_count"] = int(card_stats["txn_count"])
-        features["card_mean_amt"] = float(card_stats["mean_amt"])
 
     return features, fetch_ms
 
