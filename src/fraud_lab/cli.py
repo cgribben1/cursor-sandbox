@@ -21,6 +21,7 @@ from fraud_lab.metrics import BLOCK_THRESHOLD, REVIEW_THRESHOLD
 from fraud_lab.model import SklearnFraudModel, replay, train_model
 from fraud_lab.replay_http import replay_api
 from fraud_lab.storage import DEFAULT_DB_PATH
+from fraud_lab.stream_replay import replay_stream
 from fraud_lab.tracking import compare_runs, list_runs, load_run, save_run
 
 
@@ -131,6 +132,26 @@ def _run_replay(args: argparse.Namespace, model: SklearnFraudModel, prepared: Pa
         finally:
             proc.terminate()
             proc.wait(timeout=5)
+
+    if getattr(args, "target", "batch") == "stream":
+        df = pd.read_csv(prepared)
+        train_df, holdout = temporal_split(
+            df, train_frac=args.train_frac, time_col=meta["time_col"]
+        )
+        print(
+            f"Streaming {len(holdout if not args.limit else holdout.head(args.limit))} "
+            f"holdout events (online Redis velocity)"
+        )
+        return replay_stream(
+            model,
+            prepared,
+            train_frac=args.train_frac,
+            limit=args.limit,
+            log_every=args.log_every,
+            costs=costs,
+            redis_url=args.redis_url,
+            rate=args.rate,
+        )
 
     df = pd.read_csv(prepared)
     _, replay_df = temporal_split(
@@ -301,7 +322,11 @@ def cmd_iterate(args: argparse.Namespace) -> None:
         "model_path": str(model_path),
         "replay_limit": args.limit,
         "replay_target": args.target,
-        "feature_source": args.feature_source if args.target == "api" else "batch",
+        "feature_source": (
+            "stream"
+            if args.target == "stream"
+            else (args.feature_source if args.target == "api" else "batch")
+        ),
         "cost_config": costs.__dict__,
     }
 
@@ -450,8 +475,12 @@ def main() -> None:
     rpl.add_argument("-i", "--input", default=str(DEFAULT_PREPARED))
     rpl.add_argument("-m", "--model", default="models/fraud_model.joblib")
     rpl.add_argument("--train-frac", type=float, default=0.7)
-    rpl.add_argument("--target", choices=["batch", "api"], default="batch",
-                     help="batch=in-process, api=HTTP scoring service")
+    rpl.add_argument(
+        "--target",
+        choices=["batch", "api", "stream"],
+        default="batch",
+        help="batch=in-process, api=HTTP, stream=online Redis velocity",
+    )
     rpl.add_argument("--feature-source", choices=["db", "redis", "feast"], default="db",
                      help="Where API loads features (api target only)")
     rpl.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
@@ -476,12 +505,17 @@ def main() -> None:
     it.add_argument("-o", "--output", default="models/fraud_model.joblib")
     it.add_argument("--model", choices=["logistic", "random_forest"], default="logistic")
     it.add_argument("--train-frac", type=float, default=0.7)
-    it.add_argument("--target", choices=["batch", "api"], default="batch")
+    it.add_argument(
+        "--target",
+        choices=["batch", "api", "stream"],
+        default="batch",
+    )
     it.add_argument("--feature-source", choices=["db", "redis", "feast"], default="db")
     it.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
     it.add_argument("--redis-url", default=DEFAULT_REDIS_URL)
     it.add_argument("--api-port", type=int, default=8000)
     it.add_argument("--limit", type=int, default=None, help="Cap replay rows for dev")
+    it.add_argument("--rate", type=float, default=0.0, help="Txns/sec (0=max, stream/batch)")
     it.add_argument("--log-every", type=int, default=5000)
     it.add_argument("--runs-dir", default="runs")
     it.add_argument("--measure-latency", action="store_true")

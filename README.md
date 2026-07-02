@@ -27,10 +27,15 @@ fraud-lab download                    # ~130MB zip → data/ieee/raw/
 ### 2. Prepare
 
 ```bash
-fraud-lab prepare                     # join + features → data/ieee/prepared.csv
+fraud-lab prepare                     # join + engineer → data/ieee/prepared.csv
 # Or faster for dev:
 fraud-lab prepare --sample 50000
 ```
+
+**Engineered features** (via `feast_engineering.py`, point-in-time per card):
+
+- `txns_last_30min`, `txns_last_hour`, `txns_last_day` — velocity windows
+- `email_mismatch`, `amt_vs_card_mean`, `is_night`
 
 Uses **`train_transaction.csv` + `train_identity.csv` only** — not Kaggle's test file.
 
@@ -68,32 +73,50 @@ Each iteration saves `runs/iter-NNN-<name>/manifest.json` with:
 
 Tune business assumptions with `--review-cost`, `--block-fp-cost`, `--analyst-minutes`.
 
-### 6. System simulation (DB vs Redis latency)
+### 6. Feast feature store + system simulation
 
 ```bash
-# Load transactions into SQLite + warm Redis cache
+# SQLite + Feast parquet + materialize to Redis online store
 fraud-lab seed-db
 
-# Terminal 1 — score via DB lookups (2 queries per request)
+# Terminal 1 — features from SQLite (normalized DB lookups)
 fraud-lab serve --feature-source db
 
 # Terminal 2 — replay holdout through API
 fraud-lab replay --target api --limit 5000
 
-# Terminal 1 — restart with Redis feature cache (1 GET per request)
-fraud-lab serve --feature-source redis
+# Terminal 1 — features from Feast online store (Redis backend)
+fraud-lab serve --feature-source feast
 
-# Record iterations for comparison
-fraud-lab iterate --name api-db --target api --feature-source db --limit 5000
-fraud-lab iterate --name api-redis --target api --feature-source redis --limit 5000
-fraud-lab runs compare iter-002 iter-003
+# Record iterations
+fraud-lab iterate --name feast-v1 --target api --feature-source feast --limit 5000
+fraud-lab runs compare iter-002 iter-004
 ```
 
-The API returns per-request `fetch_latency_ms` (DB or Redis) and `predict_latency_ms`.
-Iteration manifests store `fetch_latency_ms` percentiles so you can quantify the Redis speedup.
+| Path | Feature source | What it simulates |
+|------|----------------|-------------------|
+| `db` | SQLite | Normalized tables, per-request lookups |
+| `feast` | Feast → Redis | Materialized feature store (velocity precomputed offline) |
+| `redis` | Legacy raw Redis keys | Manual cache warm (optional) |
+| `stream` | Live Redis state | **Online velocity** — train-warmed ZSETs, no precompute |
 
-**DB path:** `SELECT` transaction row + `SELECT` card_stats (normalized schema)  
-**Redis path:** single `GET` with pre-merged feature JSON
+### 7. Stream replay (online velocity, Kafka-like)
+
+Simulates events arriving one-by-one. Velocity is computed incrementally from Redis — **not** read from parquet/Feast materialization.
+
+```bash
+# Requires Redis running; uses separate Redis DB (db=1) for stream state
+fraud-lab replay --target stream --limit 5000
+fraud-lab iterate --name stream-v1 --target stream --limit 5000
+```
+
+Flow per holdout event (in `TransactionDT` order):
+
+1. Warm Redis from **train period** (historical card timelines)
+2. For each holdout event: `ZADD` → `ZCOUNT` windows → score → update amount stats
+3. Velocity features match batch logic but are computed live
+
+This is the path to extend later with Kafka (event bus) + Flink (aggregations).
 
 ## How train vs test works
 
@@ -114,7 +137,10 @@ No random shuffle. No Kaggle test file needed.
 
 ```
 src/fraud_lab/
-  storage.py     # SQLite transaction store
+  feast_engineering.py  # velocity + derived features (offline)
+  stream_state.py   # incremental Redis velocity state
+  stream_replay.py  # Kafka-like holdout replay
+feature_repo/      # Feast feature definitions
   feature_store.py  # Redis cache warm + fetch
   api.py         # FastAPI scoring service
   replay_http.py # HTTP replay client
@@ -137,7 +163,7 @@ models/
 | `train` | Fit model (temporal split) |
 | `seed-db` | Load prepared data into SQLite + warm Redis |
 | `serve` | Run scoring API (`--feature-source db\|redis`) |
-| `replay` | Score holdout (batch or `--target api`) |
+| `replay` | Score holdout (`--target batch`, `api`, or `stream`) |
 | `iterate` | Train + replay + save iteration manifest |
 | `runs list/show/compare` | Inspect iteration history |
 | `score` | Score one sample transaction |
