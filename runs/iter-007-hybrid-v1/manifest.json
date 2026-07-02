@@ -1,0 +1,241 @@
+{
+  "run_id": "iter-007",
+  "name": "hybrid-v1",
+  "description": "",
+  "notes": "",
+  "timestamp": "2026-07-02T13:59:59.745493+00:00",
+  "git_commit": "c0467e03b3a26318a87694110c0aafc3c437aad6",
+  "config": {
+    "estimator": "logistic",
+    "train_frac": 0.7,
+    "review_threshold": 0.3,
+    "block_threshold": 0.7,
+    "feature_count": 41,
+    "feature_columns": [
+      "TransactionAmt",
+      "ProductCD",
+      "card1",
+      "card2",
+      "card3",
+      "card5",
+      "addr1",
+      "dist1",
+      "P_emaildomain",
+      "R_emaildomain",
+      "C1",
+      "C2",
+      "C3",
+      "C4",
+      "C5",
+      "C13",
+      "C14",
+      "D1",
+      "D2",
+      "D3",
+      "D4",
+      "D15",
+      "id_01",
+      "id_02",
+      "id_03",
+      "id_04",
+      "id_05",
+      "id_13",
+      "id_14",
+      "id_17",
+      "id_18",
+      "DeviceType",
+      "has_identity",
+      "log_amount",
+      "hour",
+      "email_mismatch",
+      "is_night",
+      "txns_last_30min",
+      "txns_last_hour",
+      "txns_last_day",
+      "amt_vs_card_mean"
+    ],
+    "prepared_path": "data/ieee/prepared.csv",
+    "model_path": "models/fraud_model.joblib",
+    "replay_limit": 500,
+    "replay_target": "kafka",
+    "feature_source": "hybrid",
+    "cost_config": {
+      "review_cost_usd": 5.0,
+      "block_legit_cost_usd": 50.0,
+      "analyst_minutes_per_review": 3.0,
+      "fraud_loss_multiplier": 1.0,
+      "fraud_saved_multiplier": 1.0
+    }
+  },
+  "train_metrics": {
+    "train": {
+      "split": "train",
+      "n": 3500,
+      "fraud_rate": 0.0317,
+      "precision": 0.053,
+      "recall": 0.9459,
+      "f1": 0.1003,
+      "review_threshold": 0.3,
+      "confusion": {
+        "tn": 1511,
+        "fp": 1878,
+        "fn": 6,
+        "tp": 105
+      },
+      "roc_auc": 0.8155,
+      "pr_auc": 0.1653
+    },
+    "test": {
+      "split": "test (temporal)",
+      "n": 1500,
+      "fraud_rate": 0.042,
+      "precision": 0.0591,
+      "recall": 0.7778,
+      "f1": 0.1099,
+      "review_threshold": 0.3,
+      "confusion": {
+        "tn": 657,
+        "fp": 780,
+        "fn": 14,
+        "tp": 49
+      },
+      "roc_auc": 0.7095,
+      "pr_auc": 0.2029,
+      "split_dt": 10374920
+    }
+  },
+  "evaluation": {
+    "model": {
+      "split": "kafka_replay",
+      "n": 500,
+      "fraud_rate": 0.054,
+      "precision": 0.0732,
+      "recall": 0.7778,
+      "f1": 0.1338,
+      "review_threshold": 0.3,
+      "confusion": {
+        "tn": 207,
+        "fp": 266,
+        "fn": 6,
+        "tp": 21
+      },
+      "roc_auc": 0.684,
+      "pr_auc": 0.2063
+    },
+    "prediction_distribution": {
+      "n": 500,
+      "prob_histogram": {
+        "bins": [
+          0.0,
+          0.1,
+          0.2,
+          0.3,
+          0.4,
+          0.5,
+          0.6,
+          0.7,
+          0.8,
+          0.9,
+          1.0
+        ],
+        "counts": [
+          46,
+          68,
+          99,
+          92,
+          78,
+          34,
+          22,
+          28,
+          21,
+          12
+        ]
+      },
+      "prob_percentiles": {
+        "p10": 0.1104,
+        "p25": 0.2138,
+        "p50": 0.3412,
+        "p75": 0.482,
+        "p90": 0.7438,
+        "p95": 0.8436,
+        "p99": 0.9443
+      },
+      "mean_prob": 0.3749,
+      "mean_prob_fraud": 0.5479,
+      "mean_prob_legit": 0.365,
+      "score_separation": 0.1828,
+      "actions": {
+        "allow": 213,
+        "review": 226,
+        "block": 61
+      },
+      "action_rates": {
+        "allow": 0.426,
+        "review": 0.452,
+        "block": 0.122
+      },
+      "flagged_rate": 0.574
+    },
+    "business": {
+      "cost_config": {
+        "review_cost_usd": 5.0,
+        "block_legit_cost_usd": 50.0,
+        "analyst_minutes_per_review": 3.0,
+        "fraud_loss_multiplier": 1.0,
+        "fraud_saved_multiplier": 1.0
+      },
+      "fraud_prevented_usd": 2106.68,
+      "fraud_missed_usd": 1282.0,
+      "false_review_cost_usd": 1130.0,
+      "false_block_cost_usd": 2550.0,
+      "gross_loss_usd": 4962.0,
+      "net_value_usd": -2855.32,
+      "review_queue_size": 226,
+      "analyst_hours": 11.3,
+      "counts": {
+        "true_positives": 21,
+        "false_positives": 266,
+        "false_negatives": 6,
+        "true_negatives": 207,
+        "blocked_legit": 51,
+        "reviewed_legit": 215,
+        "blocked_fraud": 10,
+        "reviewed_fraud": 11
+      }
+    },
+    "system": {
+      "mode": "api_hybrid",
+      "n_scored": 500,
+      "wall_clock_seconds": 7.267,
+      "throughput_tps": 68.8,
+      "error_count": 0,
+      "error_rate": 0.0,
+      "latency_ms": {
+        "p50": 2.052,
+        "p95": 2.284,
+        "p99": 3.168,
+        "mean": 1.988
+      },
+      "feature_source": "hybrid",
+      "api_url": "http://127.0.0.1:8000",
+      "kafka_topic": "fraud.transactions",
+      "consumer_lag_ms": {
+        "p50": 10.695,
+        "p95": 10.978,
+        "mean": 10.717
+      },
+      "fetch_latency_ms": {
+        "p50": 0.645,
+        "p95": 0.925,
+        "p99": 0.982,
+        "mean": 0.653
+      },
+      "predict_latency_ms": {
+        "p50": 1.214,
+        "p95": 1.7,
+        "p99": 2.383,
+        "mean": 1.335
+      }
+    }
+  }
+}

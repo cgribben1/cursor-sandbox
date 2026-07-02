@@ -1,0 +1,15 @@
+data/
+data/ieee/
+data/fraud.db
+data/feast/
+models/*.joblib
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+dump.rdb
+dump.rdb

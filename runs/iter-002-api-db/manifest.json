@@ -1,0 +1,229 @@
+{
+  "run_id": "iter-002",
+  "name": "api-db",
+  "description": "API + SQLite (3 queries/req)",
+  "notes": "",
+  "timestamp": "2026-07-02T12:06:12.214531+00:00",
+  "git_commit": "1bbf1ddf7234d371e984a14870b4c9376cac90ec",
+  "config": {
+    "estimator": "logistic",
+    "train_frac": 0.7,
+    "review_threshold": 0.3,
+    "block_threshold": 0.7,
+    "feature_count": 35,
+    "feature_columns": [
+      "TransactionAmt",
+      "ProductCD",
+      "card1",
+      "card2",
+      "card3",
+      "card5",
+      "addr1",
+      "dist1",
+      "P_emaildomain",
+      "R_emaildomain",
+      "C1",
+      "C2",
+      "C3",
+      "C4",
+      "C5",
+      "C13",
+      "C14",
+      "D1",
+      "D2",
+      "D3",
+      "D4",
+      "D15",
+      "id_01",
+      "id_02",
+      "id_03",
+      "id_04",
+      "id_05",
+      "id_13",
+      "id_14",
+      "id_17",
+      "id_18",
+      "DeviceType",
+      "has_identity",
+      "log_amount",
+      "hour"
+    ],
+    "prepared_path": "data/ieee/prepared.csv",
+    "model_path": "models/fraud_model.joblib",
+    "replay_limit": 5000,
+    "replay_target": "api",
+    "feature_source": "db",
+    "cost_config": {
+      "review_cost_usd": 5.0,
+      "block_legit_cost_usd": 50.0,
+      "analyst_minutes_per_review": 3.0,
+      "fraud_loss_multiplier": 1.0,
+      "fraud_saved_multiplier": 1.0
+    }
+  },
+  "train_metrics": {
+    "train": {
+      "split": "train",
+      "n": 413378,
+      "fraud_rate": 0.0352,
+      "precision": 0.0456,
+      "recall": 0.9242,
+      "f1": 0.0868,
+      "review_threshold": 0.3,
+      "confusion": {
+        "tn": 117312,
+        "fp": 281528,
+        "fn": 1102,
+        "tp": 13436
+      },
+      "roc_auc": 0.7595,
+      "pr_auc": 0.151
+    },
+    "test": {
+      "split": "test (temporal)",
+      "n": 177162,
+      "fraud_rate": 0.0346,
+      "precision": 0.0463,
+      "recall": 0.8989,
+      "f1": 0.0881,
+      "review_threshold": 0.3,
+      "confusion": {
+        "tn": 57703,
+        "fp": 113334,
+        "fn": 619,
+        "tp": 5506
+      },
+      "roc_auc": 0.7652,
+      "pr_auc": 0.2,
+      "split_dt": 10437996
+    }
+  },
+  "evaluation": {
+    "model": {
+      "split": "api_replay",
+      "n": 5000,
+      "fraud_rate": 0.0432,
+      "precision": 0.0569,
+      "recall": 0.912,
+      "f1": 0.1072,
+      "review_threshold": 0.3,
+      "confusion": {
+        "tn": 1521,
+        "fp": 3263,
+        "fn": 19,
+        "tp": 197
+      },
+      "roc_auc": 0.768,
+      "pr_auc": 0.3265
+    },
+    "prediction_distribution": {
+      "n": 5000,
+      "prob_histogram": {
+        "bins": [
+          0.0,
+          0.1,
+          0.2,
+          0.3,
+          0.4,
+          0.5,
+          0.6,
+          0.7,
+          0.8,
+          0.9,
+          1.0
+        ],
+        "counts": [
+          194,
+          484,
+          862,
+          1397,
+          931,
+          456,
+          209,
+          212,
+          180,
+          75
+        ]
+      },
+      "prob_percentiles": {
+        "p10": 0.1712,
+        "p25": 0.2748,
+        "p50": 0.3689,
+        "p75": 0.481,
+        "p90": 0.6844,
+        "p95": 0.8017,
+        "p99": 0.9452
+      },
+      "mean_prob": 0.3959,
+      "mean_prob_fraud": 0.6282,
+      "mean_prob_legit": 0.3854,
+      "score_separation": 0.2428,
+      "actions": {
+        "allow": 1540,
+        "review": 2993,
+        "block": 467
+      },
+      "action_rates": {
+        "allow": 0.308,
+        "review": 0.5986,
+        "block": 0.0934
+      },
+      "flagged_rate": 0.692
+    },
+    "business": {
+      "cost_config": {
+        "review_cost_usd": 5.0,
+        "block_legit_cost_usd": 50.0,
+        "analyst_minutes_per_review": 3.0,
+        "fraud_loss_multiplier": 1.0,
+        "fraud_saved_multiplier": 1.0
+      },
+      "fraud_prevented_usd": 41237.07,
+      "fraud_missed_usd": 2124.12,
+      "false_review_cost_usd": 14965.0,
+      "false_block_cost_usd": 18700.0,
+      "gross_loss_usd": 35789.12,
+      "net_value_usd": 5447.95,
+      "review_queue_size": 2993,
+      "analyst_hours": 149.65,
+      "counts": {
+        "true_positives": 197,
+        "false_positives": 3263,
+        "false_negatives": 19,
+        "true_negatives": 1521,
+        "blocked_legit": 374,
+        "reviewed_legit": 2889,
+        "blocked_fraud": 93,
+        "reviewed_fraud": 104
+      }
+    },
+    "system": {
+      "mode": "api_db",
+      "n_scored": 5000,
+      "wall_clock_seconds": 26.821,
+      "throughput_tps": 186.42,
+      "error_count": 0,
+      "error_rate": 0.0,
+      "latency_ms": {
+        "p50": 2.716,
+        "p95": 8.66,
+        "p99": 9.621,
+        "mean": 3.609
+      },
+      "feature_source": "db",
+      "api_url": "http://127.0.0.1:8000",
+      "fetch_latency_ms": {
+        "p50": 1.367,
+        "p95": 7.268,
+        "p99": 8.226,
+        "mean": 2.243
+      },
+      "predict_latency_ms": {
+        "p50": 1.357,
+        "p95": 1.414,
+        "p99": 1.457,
+        "mean": 1.365
+      }
+    }
+  }
+}
